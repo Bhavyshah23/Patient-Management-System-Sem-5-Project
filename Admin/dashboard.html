@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Admin Dashboard</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@4.6.2/dist/css/bootstrap.min.css">
+  <link rel="stylesheet" href="../assets/css/navbar.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+  <nav class="navbar navbar-expand navbar-dark fixed-top">
+    <a class="navbar-brand" href="/Admin/dashboard.html">Unity Health Center</a>
+    <div class="collapse navbar-collapse" id="navbarNav">
+      <ul class="navbar-nav">
+        <li class="nav-item active"><a class="nav-link" href="/Admin/dashboard.html">Home</a></li>
+        <li class="nav-item"><a class="nav-link" href="/Admin/users.html">Users</a></li>
+        <li class="nav-item"><a class="nav-link" href="/Admin/medications.html">Medications</a></li>
+        <li class="nav-item"><a class="nav-link" href="/Appointments/list.html">Appointments</a></li>
+        <li class="nav-item"><a class="nav-link" href="#" id="logout-link">Logout</a></li>
+      </ul>
+    </div>
+  </nav>
+
+  <div class="dash-container">
+    <div class="dash-head">
+      <h1 id="welcome">Welcome</h1>
+      <p id="live-note" class="live-note">Loading live records…</p>
+    </div>
+    <div class="row">
+      <div class="col-md-2 col-6"><div class="stat-card"><p>Today's visits</p><strong id="stat-today">–</strong></div></div>
+      <div class="col-md-2 col-6"><div class="stat-card"><p>Pending</p><strong id="stat-pending">–</strong></div></div>
+      <div class="col-md-2 col-6"><div class="stat-card"><p>Patients</p><strong id="stat-patients">–</strong><span id="stat-new"></span></div></div>
+      <div class="col-md-2 col-6"><div class="stat-card"><p>Doctors</p><strong id="stat-doctors">–</strong></div></div>
+      <div class="col-md-2 col-6"><div class="stat-card"><p>Low stock</p><strong id="stat-stock">–</strong><span>under 30 units</span></div></div>
+    </div>
+    <div class="info-grid">
+      <div class="section">
+        <h2>Upcoming appointments</h2>
+        <div id="appointments"></div>
+      </div>
+      <div class="section">
+        <h2>Medicine stock</h2>
+        <div id="stock"></div>
+      </div>
+      <div class="section">
+        <h2>Messages</h2>
+        <div id="messages"></div>
+      </div>
+    </div>
+    <div class="row">
+      <div class="col-lg-8"><div class="section"><h2>Visits, last 5 months</h2><canvas id="line-chart"></canvas></div></div>
+      <div class="col-lg-4"><div class="section"><h2>Appointment status</h2><canvas id="status-chart"></canvas></div></div>
+    </div>
+    <div class="row">
+      <div class="col-lg-6"><div class="section"><h2>Patients per doctor</h2><canvas id="doctor-chart"></canvas></div></div>
+      <div class="col-lg-6"><div class="section"><h2>This month by week</h2><canvas id="week-chart"></canvas></div></div>
+    </div>
+  </div>
+
+  <script src="/assets/js/api.js"></script>
+  <script>
+    document.getElementById('logout-link').addEventListener('click', (event) => {
+      event.preventDefault();
+      PMS.logout();
+    });
+
+    const charts = {};
+    function draw(id, config) {
+      if (charts[id]) {
+        charts[id].data = config.data;
+        charts[id].update();
+        return;
+      }
+      charts[id] = new Chart(document.getElementById(id), config);
+    }
+
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[char]));
+    }
+
+    function whenLabel(dateText) {
+      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      const [, month, day] = dateText.split('-');
+      return Number(day) + ' ' + months[Number(month) - 1];
+    }
+
+    async function refresh() {
+      const data = await PMS.api('/api/dashboard');
+      document.getElementById('welcome').textContent = 'Welcome ' + data.welcome;
+      document.getElementById('live-note').textContent = 'Live from hospital records · updated ' + data.updatedAt;
+      document.getElementById('stat-today').textContent = data.stats.today;
+      document.getElementById('stat-pending').textContent = data.stats.pending;
+      document.getElementById('stat-patients').textContent = data.stats.patients;
+      document.getElementById('stat-new').textContent = data.stats.newPatients + ' new this month';
+      document.getElementById('stat-doctors').textContent = data.stats.doctors;
+      document.getElementById('stat-stock').textContent = data.stats.lowStock;
+      const visits = data.today.concat(data.upcoming).slice(0, 6);
+      document.getElementById('appointments').innerHTML = visits.length
+        ? visits.map((item) => `<div class="appt"><div class="appt-when"><strong>${whenLabel(item.date)}</strong><span>${item.time}</span></div><div class="appt-who"><strong>${escapeHtml(item.patient)}</strong><span>with ${escapeHtml(item.doctor)}</span></div><span class="pill pill-${item.status.toLowerCase()}">${item.status}</span></div>`).join('')
+        : '<p>No upcoming appointments</p>';
+      document.getElementById('stock').innerHTML = data.stock.length
+        ? data.stock.map((item) => `<div class="stock-row${item.stock < 30 ? ' is-low' : ''}"><span>${escapeHtml(item.name)}</span><strong>${item.stock}</strong></div>`).join('')
+        : '<p>No medicines on file</p>';
+      document.getElementById('messages').innerHTML = data.messages.length
+        ? data.messages.map((item) => `<article class="msg"><strong>${escapeHtml(item.from_name)}</strong><p>${escapeHtml(item.body)}</p></article>`).join('')
+        : '<p>No messages</p>';
+
+      const axis = { scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } };
+      draw('line-chart', {
+        type: 'line',
+        data: { labels: data.monthly.labels, datasets: [{ label: 'Visits', data: data.monthly.visits, borderColor: '#2a9d8f', backgroundColor: 'rgba(42,157,143,0.15)', fill: true, tension: 0.3 }] },
+        options: axis
+      });
+      draw('status-chart', {
+        type: 'doughnut',
+        data: { labels: data.status.labels, datasets: [{ data: data.status.data, backgroundColor: ['#f4a261', '#2a9d8f', '#457b9d'] }] }
+      });
+      draw('doctor-chart', {
+        type: 'bar',
+        data: { labels: data.doctors.labels, datasets: [{ label: 'Patients seen', data: data.doctors.counts, backgroundColor: '#5fc7e7' }] },
+        options: axis
+      });
+      draw('week-chart', {
+        type: 'bar',
+        data: { labels: data.weekly.labels, datasets: [{ label: 'Visits', data: data.weekly.counts, backgroundColor: '#1d4e89' }] },
+        options: axis
+      });
+    }
+
+    PMS.requireRole('admin').then((user) => {
+      if (!user) return;
+      refresh();
+      setInterval(refresh, 15000);
+    });
+  </script>
+</body>
+</html>

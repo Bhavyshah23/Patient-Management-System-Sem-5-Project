@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Appointment Management</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@4.6.2/dist/css/bootstrap.min.css">
+  <link rel="stylesheet" href="../assets/css/navbar.css">
+  <style>
+    main { padding: 24px; }
+    .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 20; }
+    .modal-content { background: #fff; margin: 80px auto; padding: 20px; width: min(520px, 92%); border-radius: 8px; }
+  </style>
+</head>
+<body>
+  <nav class="navbar navbar-expand navbar-dark fixed-top">
+    <a class="navbar-brand" href="#" id="home-link">Unity Health Center</a>
+    <div class="collapse navbar-collapse">
+      <ul class="navbar-nav">
+        <li class="nav-item"><a class="nav-link" href="#" id="nav-home">Home</a></li>
+        <li class="nav-item active"><a class="nav-link" href="/Appointments/list.html">Appointments</a></li>
+        <li class="nav-item" id="book-item"><a class="nav-link" href="/Appointments/book.html">Book</a></li>
+        <li class="nav-item"><a class="nav-link" href="#" id="logout-link">Logout</a></li>
+      </ul>
+    </div>
+  </nav>
+
+  <main>
+    <h2>Appointments</h2>
+    <p id="list-error" style="color:#b00020;"></p>
+    <table class="table table-bordered table-hover" id="appointmentTable">
+      <thead>
+        <tr><th>Date</th><th>Time</th><th>Patient</th><th>Doctor</th><th>Reason</th><th>Status</th><th>Actions</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </main>
+
+  <div class="modal" id="viewModal">
+    <div class="modal-content">
+      <h2>Appointment</h2>
+      <p id="view-body"></p>
+      <button type="button" id="close-view">Close</button>
+    </div>
+  </div>
+
+  <script src="/assets/js/api.js"></script>
+  <script>
+    document.getElementById('logout-link').addEventListener('click', (event) => {
+      event.preventDefault();
+      PMS.logout();
+    });
+    document.getElementById('close-view').onclick = () => {
+      document.getElementById('viewModal').style.display = 'none';
+    };
+
+    PMS.requireRole().then(async (user) => {
+      if (!user) return;
+      const home = PMS.homeFor(user.role);
+      document.getElementById('home-link').href = home;
+      document.getElementById('nav-home').href = home;
+      if (user.role === 'doctor') document.getElementById('book-item').style.display = 'none';
+      const body = document.querySelector('#appointmentTable tbody');
+      const error = document.getElementById('list-error');
+      let rows = [];
+
+      function render() {
+        body.innerHTML = rows.map((row) => {
+          const confirmBtn = user.role !== 'patient' && row.status === 'Pending'
+            ? `<button type="button" data-status="Confirmed" data-id="${row.id}">Confirm</button>` : '';
+          const completeBtn = user.role !== 'patient' && row.status === 'Confirmed'
+            ? `<button type="button" data-status="Completed" data-id="${row.id}">Complete</button>` : '';
+          const cancelBtn = row.status !== 'Cancelled' && row.status !== 'Completed'
+            ? `<button type="button" data-status="Cancelled" data-id="${row.id}">Cancel</button>` : '';
+          return `<tr>
+            <td>${row.date}</td><td>${row.time}</td><td>${row.patient}</td><td>${row.doctor}</td>
+            <td>${row.reason}</td><td>${row.status}</td>
+            <td>
+              <button type="button" data-view="${row.id}">View</button>
+              ${confirmBtn}${completeBtn}${cancelBtn}
+            </td>
+          </tr>`;
+        }).join('') || '<tr><td colspan="7">No appointments yet</td></tr>';
+      }
+
+      async function load() {
+        rows = await PMS.api('/api/appointments');
+        render();
+      }
+
+      body.addEventListener('click', async (event) => {
+        const viewId = event.target.getAttribute('data-view');
+        const status = event.target.getAttribute('data-status');
+        const id = event.target.getAttribute('data-id');
+        if (viewId) {
+          const row = rows.find((item) => item.id === Number(viewId));
+          document.getElementById('view-body').textContent =
+            `${row.date} at ${row.time}. ${row.patient} with ${row.doctor}, ${row.department}. Reason: ${row.reason}. Status: ${row.status}.`;
+          document.getElementById('viewModal').style.display = 'block';
+        }
+        if (status && id) {
+          try {
+            await PMS.api('/api/appointments/' + id, { method: 'PUT', body: { status } });
+            error.textContent = '';
+            await load();
+          } catch (failure) {
+            error.textContent = failure.message;
+          }
+        }
+      });
+
+      load().catch((failure) => { error.textContent = failure.message; });
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>User Management</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@4.6.2/dist/css/bootstrap.min.css">
+  <link rel="stylesheet" href="users.css">
+  <link rel="stylesheet" href="../assets/css/navbar.css">
+</head>
+<body>
+  <nav class="navbar navbar-expand navbar-dark fixed-top">
+    <a class="navbar-brand" href="/Admin/dashboard.html">Unity Health Center</a>
+    <div class="collapse navbar-collapse">
+      <ul class="navbar-nav">
+        <li class="nav-item"><a class="nav-link" href="/Admin/dashboard.html">Home</a></li>
+        <li class="nav-item active"><a class="nav-link" href="/Admin/users.html">Users</a></li>
+        <li class="nav-item"><a class="nav-link" href="/Admin/medications.html">Medications</a></li>
+        <li class="nav-item"><a class="nav-link" href="/Appointments/list.html">Appointments</a></li>
+        <li class="nav-item"><a class="nav-link" href="#" id="logout-link">Logout</a></li>
+      </ul>
+    </div>
+  </nav>
+
+  <main>
+    <section class="user-actions"><button id="addUserBtn">Add User</button></section>
+    <section class="user-list">
+      <h2>Registered Users</h2>
+      <p id="user-error" style="color:#b00020;"></p>
+      <table id="userTable">
+        <thead>
+          <tr><th>User ID</th><th>Name</th><th>Username</th><th>Email</th><th>Role</th><th>Actions</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </section>
+  </main>
+
+  <div class="modal" id="userModal">
+    <div class="modal-content">
+      <span class="close" id="closeModal">&times;</span>
+      <h2 id="modalTitle">Add User</h2>
+      <form id="userForm">
+        <input type="hidden" id="userId">
+        <label for="userName">Name</label>
+        <input type="text" id="userName" required>
+        <label for="userUsername">Username</label>
+        <input type="text" id="userUsername" required>
+        <label for="userEmail">Email</label>
+        <input type="email" id="userEmail" required>
+        <label for="userRole">Role</label>
+        <select id="userRole" required>
+          <option value="admin">Admin</option>
+          <option value="doctor">Doctor</option>
+          <option value="patient">Patient</option>
+        </select>
+        <label for="userPassword">Password</label>
+        <input type="password" id="userPassword" placeholder="Required for a new user. Leave blank to keep the current password.">
+        <button type="submit">Save</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="/assets/js/api.js"></script>
+  <script>
+    document.getElementById('logout-link').addEventListener('click', (event) => {
+      event.preventDefault();
+      PMS.logout();
+    });
+
+    PMS.requireRole('admin').then((user) => {
+      if (!user) return;
+      const body = document.querySelector('#userTable tbody');
+      const modal = document.getElementById('userModal');
+      const error = document.getElementById('user-error');
+      let users = [];
+
+      function render() {
+        body.innerHTML = users.map((person) => `
+          <tr>
+            <td>${person.id}</td>
+            <td>${person.name}</td>
+            <td>${person.username}</td>
+            <td>${person.email}</td>
+            <td>${person.role}</td>
+            <td>
+              <button type="button" data-edit="${person.id}">Edit</button>
+              <button type="button" data-delete="${person.id}">Delete</button>
+            </td>
+          </tr>
+        `).join('');
+      }
+
+      async function load() {
+        users = await PMS.api('/api/users');
+        render();
+      }
+
+      document.getElementById('addUserBtn').onclick = () => {
+        error.textContent = '';
+        document.getElementById('modalTitle').textContent = 'Add User';
+        document.getElementById('userForm').reset();
+        document.getElementById('userId').value = '';
+        modal.style.display = 'block';
+      };
+      document.getElementById('closeModal').onclick = () => { modal.style.display = 'none'; };
+
+      document.getElementById('userForm').onsubmit = async (event) => {
+        event.preventDefault();
+        const id = document.getElementById('userId').value;
+        const payload = {
+          name: document.getElementById('userName').value,
+          username: document.getElementById('userUsername').value,
+          email: document.getElementById('userEmail').value,
+          role: document.getElementById('userRole').value,
+          password: document.getElementById('userPassword').value
+        };
+        try {
+          if (id) await PMS.api('/api/users/' + id, { method: 'PUT', body: payload });
+          else await PMS.api('/api/users', { method: 'POST', body: payload });
+          modal.style.display = 'none';
+          error.textContent = '';
+          await load();
+        } catch (failure) {
+          error.textContent = failure.message;
+        }
+      };
+
+      body.addEventListener('click', async (event) => {
+        const editId = event.target.getAttribute('data-edit');
+        const deleteId = event.target.getAttribute('data-delete');
+        if (editId) {
+          const person = users.find((item) => item.id === Number(editId));
+          document.getElementById('modalTitle').textContent = 'Edit User';
+          document.getElementById('userId').value = person.id;
+          document.getElementById('userName').value = person.name;
+          document.getElementById('userUsername').value = person.username;
+          document.getElementById('userEmail').value = person.email;
+          document.getElementById('userRole').value = person.role;
+          document.getElementById('userPassword').value = '';
+          modal.style.display = 'block';
+        }
+        if (deleteId) {
+          if (!confirm('Delete this user?')) return;
+          try {
+            await PMS.api('/api/users/' + deleteId, { method: 'DELETE' });
+            error.textContent = '';
+            await load();
+          } catch (failure) {
+            error.textContent = failure.message;
+          }
+        }
+      });
+
+      load().catch((failure) => { error.textContent = failure.message; });
+    });
+  </script>
+</body>
+</html>

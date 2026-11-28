@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Book an appointment</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@4.6.2/dist/css/bootstrap.min.css">
+  <link rel="stylesheet" href="../assets/css/navbar.css">
+  <style>
+    main { padding: 30px; max-width: 860px; margin: 0 auto; }
+    .form-group { margin-bottom: 12px; }
+  </style>
+</head>
+<body>
+  <nav class="navbar navbar-expand navbar-dark fixed-top">
+    <a class="navbar-brand" href="#" id="home-link">Unity Health Center</a>
+    <div class="collapse navbar-collapse">
+      <ul class="navbar-nav">
+        <li class="nav-item"><a class="nav-link" href="#" id="nav-home">Home</a></li>
+        <li class="nav-item"><a class="nav-link" href="/Appointments/list.html">Appointments</a></li>
+        <li class="nav-item active"><a class="nav-link" href="/Appointments/book.html">Book</a></li>
+        <li class="nav-item"><a class="nav-link" href="#" id="logout-link">Logout</a></li>
+      </ul>
+    </div>
+  </nav>
+
+  <main>
+    <h2>Make an appointment</h2>
+    <p id="book-note"></p>
+    <form id="book-form">
+      <div class="form-group" id="patient-wrap" style="display:none;">
+        <label for="patient">Patient</label>
+        <select class="form-control" id="patient"></select>
+      </div>
+      <div class="form-group">
+        <label for="department">Department</label>
+        <select class="form-control" id="department" required>
+          <option value="">Select department</option>
+          <option>Surgical</option>
+          <option>Psychology</option>
+          <option>Orthopedic</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="doctor">Doctor</label>
+        <select class="form-control" id="doctor" required></select>
+      </div>
+      <div class="form-group">
+        <label for="when">Date and time</label>
+        <input class="form-control" type="datetime-local" id="when" required>
+      </div>
+      <div class="form-group">
+        <label for="reason">Reason</label>
+        <textarea class="form-control" id="reason" rows="4" placeholder="What is this visit for?"></textarea>
+      </div>
+      <button class="btn btn-primary" type="submit">Make an appointment</button>
+    </form>
+  </main>
+
+  <script src="/assets/js/api.js"></script>
+  <script>
+    document.getElementById('logout-link').addEventListener('click', (event) => {
+      event.preventDefault();
+      PMS.logout();
+    });
+
+    PMS.requireRole().then(async (user) => {
+      if (!user) return;
+      const home = PMS.homeFor(user.role);
+      document.getElementById('home-link').href = home;
+      document.getElementById('nav-home').href = home;
+      const note = document.getElementById('book-note');
+      const form = document.getElementById('book-form');
+      if (user.role === 'doctor') {
+        form.style.display = 'none';
+        note.textContent = 'Doctors review appointments from the appointments list. Patients and admins book them.';
+        return;
+      }
+      const doctors = await PMS.api('/api/doctors');
+      document.getElementById('doctor').innerHTML = '<option value="">Select doctor</option>' +
+        doctors.map((doctor) => `<option value="${doctor.id}">${doctor.name}</option>`).join('');
+      if (user.role === 'admin') {
+        const patients = await PMS.api('/api/patients');
+        document.getElementById('patient-wrap').style.display = 'block';
+        document.getElementById('patient').innerHTML = patients.map((patient) => `<option value="${patient.id}">${patient.name}</option>`).join('');
+      }
+
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const when = document.getElementById('when').value;
+        const [date, time] = when.split('T');
+        try {
+          await PMS.api('/api/appointments', {
+            method: 'POST',
+            body: {
+              doctorId: Number(document.getElementById('doctor').value),
+              patientId: user.role === 'admin' ? Number(document.getElementById('patient').value) : undefined,
+              department: document.getElementById('department').value,
+              date,
+              time,
+              reason: document.getElementById('reason').value
+            }
+          });
+          location.href = '/Appointments/list.html';
+        } catch (error) {
+          note.textContent = error.message;
+        }
+      });
+    });
+  </script>
+</body>
+</html>

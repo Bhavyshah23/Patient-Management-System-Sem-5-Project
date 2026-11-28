@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Doctor Dashboard</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@4.6.2/dist/css/bootstrap.min.css">
+  <link rel="stylesheet" href="../assets/css/navbar.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+  <nav class="navbar navbar-expand navbar-dark fixed-top">
+    <a class="navbar-brand" href="/Doctor/dashboard.html">Unity Health Center</a>
+    <div class="collapse navbar-collapse">
+      <ul class="navbar-nav">
+        <li class="nav-item active"><a class="nav-link" href="/Doctor/dashboard.html">Home</a></li>
+        <li class="nav-item"><a class="nav-link" href="/Appointments/list.html">Appointments</a></li>
+        <li class="nav-item"><a class="nav-link" href="#" id="logout-link">Logout</a></li>
+      </ul>
+    </div>
+  </nav>
+
+  <div class="dash-container">
+    <div class="dash-head">
+      <h1 id="welcome">Welcome</h1>
+      <p id="live-note" class="live-note">Loading live records…</p>
+    </div>
+    <div class="row">
+      <div class="col-md-3 col-6"><div class="stat-card"><p>Today</p><strong id="stat-today">–</strong><span>appointments</span></div></div>
+      <div class="col-md-3 col-6"><div class="stat-card"><p>Waiting on you</p><strong id="stat-pending">–</strong><span>pending</span></div></div>
+      <div class="col-md-3 col-6"><div class="stat-card"><p>Confirmed</p><strong id="stat-confirmed">–</strong></div></div>
+      <div class="col-md-3 col-6"><div class="stat-card"><p>Patients this month</p><strong id="stat-patients">–</strong></div></div>
+    </div>
+    <div class="row">
+      <div class="col-lg-7"><div class="section"><h2>Today's appointments</h2><div id="today"></div></div></div>
+      <div class="col-lg-5">
+        <div class="section"><h2>Coming up</h2><ul id="upcoming"></ul></div>
+        <div class="section"><h2>Meetings</h2><ul id="meetings"></ul></div>
+        <div class="section"><h2>Messages</h2><ul id="messages"></ul></div>
+      </div>
+    </div>
+    <div class="row">
+      <div class="col-lg-7"><div class="section"><h2>Your visits this month</h2><canvas id="week-chart"></canvas></div></div>
+      <div class="col-lg-5"><div class="section"><h2>Your appointment status</h2><canvas id="status-chart"></canvas></div></div>
+    </div>
+  </div>
+
+  <script src="/assets/js/api.js"></script>
+  <script>
+    document.getElementById('logout-link').addEventListener('click', (event) => {
+      event.preventDefault();
+      PMS.logout();
+    });
+
+    const charts = {};
+    function draw(id, config) {
+      if (charts[id]) {
+        charts[id].data = config.data;
+        charts[id].update();
+        return;
+      }
+      charts[id] = new Chart(document.getElementById(id), config);
+    }
+
+    async function refresh() {
+      const data = await PMS.api('/api/dashboard');
+      document.getElementById('welcome').textContent = 'Welcome ' + data.welcome;
+      document.getElementById('live-note').textContent = 'Live from your schedule · updated ' + data.updatedAt;
+      document.getElementById('stat-today').textContent = data.stats.today;
+      document.getElementById('stat-pending').textContent = data.stats.pending;
+      document.getElementById('stat-confirmed').textContent = data.stats.confirmed;
+      document.getElementById('stat-patients').textContent = data.stats.patientsThisMonth;
+      document.getElementById('today').innerHTML = data.today.length
+        ? `<table class="queue-table"><thead><tr><th>Time</th><th>Patient</th><th>Reason</th><th>Status</th></tr></thead><tbody>
+            ${data.today.map((item) => `<tr><td>${item.time}</td><td>${item.patient}</td><td>${item.reason}</td><td>${item.status}</td></tr>`).join('')}
+          </tbody></table>`
+        : '<p>No appointments today</p>';
+      document.getElementById('upcoming').innerHTML = data.upcoming.length
+        ? data.upcoming.map((item) => `<li>${item.date} ${item.time} — ${item.patient} (${item.status})</li>`).join('')
+        : '<li>Nothing else booked</li>';
+      document.getElementById('meetings').innerHTML = data.meetings.length
+        ? data.meetings.map((item) => `<li>${item.title} — ${item.when_text}</li>`).join('')
+        : '<li>No meetings</li>';
+      document.getElementById('messages').innerHTML = data.messages.length
+        ? data.messages.map((item) => `<li><strong>${item.from_name}</strong> — ${item.body}</li>`).join('')
+        : '<li>No messages</li>';
+      draw('week-chart', {
+        type: 'bar',
+        data: { labels: data.weekly.labels, datasets: [{ label: 'Visits', data: data.weekly.counts, backgroundColor: '#5fc7e7' }] },
+        options: { scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
+      });
+      draw('status-chart', {
+        type: 'doughnut',
+        data: { labels: data.status.labels, datasets: [{ data: data.status.data, backgroundColor: ['#f4a261', '#2a9d8f', '#457b9d'] }] }
+      });
+    }
+
+    PMS.requireRole('doctor').then((user) => {
+      if (!user) return;
+      refresh();
+      setInterval(refresh, 15000);
+    });
+  </script>
+</body>
+</html>

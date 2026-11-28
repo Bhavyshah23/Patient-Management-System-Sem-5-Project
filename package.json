@@ -1,0 +1,16 @@
+{
+  "name": "patient-management-system",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Semester 5 patient management system for Unity Health Center. Staff and patients sign in, book appointments, and manage users and medicines in a local SQLite database.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Bhavyshah23/Patient-Management-System-Sem-5-Project.git"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.js"
+  }
+}
